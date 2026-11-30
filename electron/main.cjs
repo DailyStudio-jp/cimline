@@ -50,6 +50,7 @@ const MAX_RATE_LIMIT_ERROR_CHARS = 2048;
 const MAX_NOTIFY_BODY_BYTES = 8 * 1024;
 const MAX_INPUT_LINE_CHARS = 16 * 1024;
 const SESSION_STATUSES = new Set(["idle", "running", "completed", "approval", "exited"]);
+const SESSION_SORT_MODES = new Set(["added-asc", "added-desc", "updated-asc", "updated-desc", "manual"]);
 const THEME_SETTINGS = new Set(["system", "light", "dark"]);
 const MIN_ZOOM_FACTOR = 0.75;
 const MAX_ZOOM_FACTOR = 1.5;
@@ -71,11 +72,18 @@ let quitFlushComplete = false;
 let codexStartupQueue = Promise.resolve();
 let settingsStorePath = null;
 let themeSetting = "system";
+let sessionSortMode = null;
 let zoomFactor = 1;
 let settingsWriteChain = Promise.resolve();
 
 function normalizeThemeSetting(value) {
   return THEME_SETTINGS.has(value) ? value : "system";
+}
+
+function normalizeSessionSortMode(value) {
+  if (value === "completed-asc") return "updated-asc";
+  if (value === "completed-desc") return "updated-desc";
+  return SESSION_SORT_MODES.has(value) ? value : null;
 }
 
 function loadSettings() {
@@ -85,6 +93,7 @@ function loadSettings() {
     if (stats.isFile() && stats.size <= 16 * 1024) {
       const settings = JSON.parse(fs.readFileSync(settingsStorePath, "utf8"));
       themeSetting = normalizeThemeSetting(settings?.theme);
+      sessionSortMode = normalizeSessionSortMode(settings?.sessionSortMode);
       if (typeof settings?.zoomFactor === "number" && Number.isFinite(settings.zoomFactor)) {
         zoomFactor = Math.max(MIN_ZOOM_FACTOR, Math.min(MAX_ZOOM_FACTOR, settings.zoomFactor));
       }
@@ -98,7 +107,7 @@ function loadSettings() {
 async function persistSettings() {
   if (!settingsStorePath) return;
   const write = async () => {
-    const contents = JSON.stringify({ theme: themeSetting, zoomFactor }, null, 2);
+    const contents = JSON.stringify({ theme: themeSetting, sessionSortMode, zoomFactor }, null, 2);
     await writeFileAtomically(settingsStorePath, contents);
   };
   settingsWriteChain = settingsWriteChain.catch(() => {}).then(write);
@@ -118,6 +127,20 @@ async function setThemeSetting(value) {
     throw error;
   }
   return themeSetting;
+}
+
+async function setSessionSortMode(value) {
+  const next = normalizeSessionSortMode(value);
+  if (!next) throw new Error("並び順の設定が無効です。");
+  const previous = sessionSortMode;
+  sessionSortMode = next;
+  try {
+    await persistSettings();
+  } catch (error) {
+    sessionSortMode = previous;
+    throw error;
+  }
+  return sessionSortMode;
 }
 
 async function setZoomFactor(nextZoomFactor) {
@@ -1826,9 +1849,11 @@ function registerIpc() {
     cliAvailable: { codex: isCliAvailable("codex"), claude: isCliAvailable("claude") },
     defaultDirectory: process.env.CIMLINE_DEFAULT_PROJECT || process.env.CODEX_DEFAULT_PROJECT || (app.isPackaged ? app.getPath("documents") : process.cwd()),
     theme: themeSetting,
+    sessionSortMode,
     zoomFactor,
   }));
   ipcMain.handle("settings:set-theme", (_event, value) => setThemeSetting(value));
+  ipcMain.handle("settings:set-session-sort-mode", (_event, value) => setSessionSortMode(value));
   ipcMain.handle("settings:adjust-zoom", (_event, delta) => adjustZoom(delta));
   ipcMain.handle("usage:get-rate-limits", () => getCodexRateLimits());
   ipcMain.handle("dialog:choose-folder", async () => {

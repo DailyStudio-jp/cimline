@@ -3,6 +3,7 @@
 export type SessionCli = "claude" | "codex";
 export type SessionStatus = "idle" | "running" | "completed" | "approval" | "exited";
 export type ThemeSetting = "system" | "light" | "dark";
+export type SessionSortMode = "added-asc" | "added-desc" | "updated-asc" | "updated-desc" | "manual";
 
 export interface CimLineSession {
   id: string;
@@ -26,6 +27,7 @@ export interface InitialState {
   cliAvailable: Record<SessionCli, boolean>;
   defaultDirectory: string;
   theme: ThemeSetting;
+  sessionSortMode?: SessionSortMode | null;
   zoomFactor: number;
 }
 
@@ -61,6 +63,7 @@ export interface CodexDeskApi {
   platform: "win32" | "darwin" | "linux";
   getState: () => Promise<InitialState>;
   setTheme: (theme: ThemeSetting) => Promise<ThemeSetting>;
+  setSessionSortMode: (mode: SessionSortMode) => Promise<SessionSortMode>;
   adjustZoom: (delta: number) => Promise<number>;
   getRateLimits: () => Promise<CodexRateLimits>;
   chooseFolder: () => Promise<string | null>;

@@ -26,7 +26,7 @@ import type { RateLimits } from "@/features/usage/types";
 import type { SessionStatus, ThemeSetting } from "@/vite-env";
 import { Separator } from "@/components/ui/separator";
 
-type AppState = { sessions: TerminalSession[]; focusedSessionId?: string | null; restoreLegacySessionOrder?: boolean; cliAvailable: { codex: boolean; claude: boolean }; defaultDirectory: string; theme: ThemeSetting; zoomFactor: number };
+type AppState = { sessions: TerminalSession[]; focusedSessionId?: string | null; restoreLegacySessionOrder?: boolean; sessionSortMode?: SessionSortMode | null; cliAvailable: { codex: boolean; claude: boolean }; defaultDirectory: string; theme: ThemeSetting; zoomFactor: number };
 type CimLineBridge = {
   platform?: string;
   getState?: () => Promise<AppState>;
@@ -40,6 +40,7 @@ type CimLineBridge = {
   setFocusedSession?: (id: string | null) => Promise<unknown>;
   getRateLimits?: () => Promise<RateLimits>;
   setTheme?: (theme: ThemeSetting) => Promise<ThemeSetting>;
+  setSessionSortMode?: (mode: SessionSortMode) => Promise<SessionSortMode>;
   adjustZoom?: (delta: number) => Promise<number>;
 };
 type RecentFolder = { path: string; name: string };
@@ -49,6 +50,7 @@ const sessionSortStorageKey = "cimline-session-sort";
 const terminalColumnsStorageKey = "cimline-terminal-columns";
 const lastCliStorageKey = "cimline-last-cli";
 const sidebarCollapsedStorageKey = "cimline-sidebar-collapsed";
+const brandMotionStorageKey = "cimline-brand-motion";
 const SORT_INTERACTION_HOLD_MS = 4000;
 
 function bridge(): CimLineBridge {
@@ -100,6 +102,15 @@ function loadTerminalColumns() {
   } catch {
     return 2;
   }
+}
+
+function loadBrandMotionLevel() {
+  const value = readJson<number>(brandMotionStorageKey, 7);
+  return Number.isFinite(value) ? Math.max(0, Math.min(10, Math.round(value))) : 7;
+}
+
+function brandMotionInterval(level: number) {
+  return 26 - level * 2;
 }
 
 function isSessionStatus(value: unknown): value is SessionStatus {
@@ -184,6 +195,7 @@ export default function App() {
   const [composerOpen, setComposerOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [brandMotionLevel, setBrandMotionLevel] = useState(loadBrandMotionLevel);
   const [themeSetting, setThemeSetting] = useState<ThemeSetting>("system");
   const [rateLimits, setRateLimits] = useState<RateLimits | null>(null);
   const [rateLimitsLoading, setRateLimitsLoading] = useState(false);
@@ -338,6 +350,16 @@ export default function App() {
       setCliAvailable(state.cliAvailable || { codex: false, claude: false });
       setDefaultDirectory(state.defaultDirectory || "");
       setThemeSetting(state.theme === "light" || state.theme === "dark" ? state.theme : "system");
+      if (isSessionSortMode(state.sessionSortMode)) {
+        setSessionSortMode(state.sessionSortMode);
+        localStorage.setItem(sessionSortStorageKey, state.sessionSortMode);
+      } else if (state.sessionSortMode === null && typeof api.setSessionSortMode === "function") {
+        try {
+          await api.setSessionSortMode(sessionSortMode);
+        } catch (error) {
+          notify("並び順を保存できません: " + errorText(error), true);
+        }
+      }
       setFolderPath((current) => current || state.defaultDirectory || recentFolders[0]?.path || "");
       setSessionsInitialized(true);
       const focusedAtStartup = startupFocusedSessionId;
@@ -380,6 +402,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(terminalColumnsStorageKey, String(terminalColumns));
   }, [terminalColumns]);
+
+  useEffect(() => {
+    localStorage.setItem(brandMotionStorageKey, String(brandMotionLevel));
+  }, [brandMotionLevel]);
 
   useEffect(() => {
     const workspace = workspaceRef.current;
@@ -740,8 +766,7 @@ export default function App() {
     setSessionOrder(next);
     localStorage.setItem(sessionOrderStorageKey, JSON.stringify(next));
     if (sessionSortMode !== "manual") {
-      setSessionSortMode("manual");
-      localStorage.setItem(sessionSortStorageKey, "manual");
+      void chooseSessionSortMode("manual");
     }
     clearDeferredSort();
     setDraggingSessionId(null);
@@ -751,6 +776,18 @@ export default function App() {
   function showUsage() {
     setUsageOpen(true);
     void refreshUsage();
+  }
+
+  async function chooseSessionSortMode(mode: SessionSortMode) {
+    setSessionSortMode(mode);
+    localStorage.setItem(sessionSortStorageKey, mode);
+    const saveMode = bridge().setSessionSortMode;
+    if (typeof saveMode !== "function") return;
+    try {
+      await saveMode(mode);
+    } catch (error) {
+      notify("並び順を保存できません: " + errorText(error), true);
+    }
   }
 
   async function chooseTheme(theme: ThemeSetting) {
@@ -810,7 +847,7 @@ export default function App() {
         }}
       >
         <div className="brand-lockup">
-          <div className="brand-mark"><span /></div>
+          <div className="brand-mark"><span style={{ animation: brandMotionLevel === 0 ? "none" : `brand-gaze ${brandMotionInterval(brandMotionLevel)}s ease-in-out infinite` }} /></div>
           <div className="brand-copy"><strong>CimLine</strong><small>CLI WORKSPACE</small></div>
           <button className="sidebar-toggle" type="button" onClick={toggleSidebar} aria-controls="primary-sidebar" aria-expanded={!sidebarIsCompact || sidebarPeek} aria-label={sidebarToggleLabel} title={sidebarToggleLabel}>
             {sidebarCollapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
@@ -887,8 +924,7 @@ export default function App() {
                   const mode = event.currentTarget.value;
                   if (!isSessionSortMode(mode)) return;
                   clearDeferredSort();
-                  setSessionSortMode(mode);
-                  localStorage.setItem(sessionSortStorageKey, mode);
+                  void chooseSessionSortMode(mode);
                 }}
               >
                 <option value="added-asc">追加日時・古い順</option>
@@ -950,7 +986,7 @@ export default function App() {
         </main>
       </div>
 
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} dialogRef={settingsRef} themeSetting={themeSetting} onChooseTheme={chooseTheme} />
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} dialogRef={settingsRef} themeSetting={themeSetting} onChooseTheme={chooseTheme} brandMotionLevel={brandMotionLevel} onBrandMotionLevelChange={setBrandMotionLevel} />
       <NewSessionDialog
         open={composerOpen}
         onOpenChange={setComposerOpen}

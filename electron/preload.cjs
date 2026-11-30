@@ -27,6 +27,7 @@ function subscribe(channel, callback) {
 contextBridge.exposeInMainWorld("codexDesk", {
   getState: () => ipcRenderer.invoke("app:get-state"),
   setTheme: (theme) => ipcRenderer.invoke("settings:set-theme", theme),
+  setSessionSortMode: (mode) => ipcRenderer.invoke("settings:set-session-sort-mode", mode),
   adjustZoom: (delta) => ipcRenderer.invoke("settings:adjust-zoom", delta),
   getRateLimits: () => ipcRenderer.invoke("usage:get-rate-limits"),
   chooseFolder: () => ipcRenderer.invoke("dialog:choose-folder"),
