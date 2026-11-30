@@ -15,6 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { TerminalPane } from "@/features/terminal/TerminalPane";
+import { isSingleRowTerminalGrid } from "@/features/terminal/grid-layout.mjs";
 import { NewSessionDialog } from "@/features/sessions/NewSessionDialog";
 import { SettingsDialog } from "@/features/settings/SettingsDialog";
 import { countReviewFilterResults, filterActiveSessions, isUnreviewedTerminal, nextReviewingSessionIdAfterReopen, retainReviewingSessionId } from "@/features/sessions/session-filter.mjs";
@@ -509,6 +510,7 @@ export default function App() {
   const filterOptions = { query, showUnreviewedOnly, reviewingSessionId };
   const reviewFilterCount = countReviewFilterResults(displayedSortedActiveSessions, filterOptions);
   const filteredActiveSessions = filterActiveSessions(displayedSortedActiveSessions, filterOptions);
+  const singleRowTerminalGrid = isSingleRowTerminalGrid(filteredActiveSessions.length, visibleColumns);
   const visibleSessionOrder = filteredActiveSessions.map((session) => session.id).join("\u0000");
   const historySessions = useMemo(() => sessions
     .filter((session) => session.closed)
@@ -907,7 +909,7 @@ export default function App() {
         <main className="workspace" ref={workspaceRef}>
           {filteredActiveSessions.length ? (
             <div
-              className={"terminal-grid" + (visibleColumns === 2 ? " has-two-columns" : "")}
+              className={"terminal-grid" + (visibleColumns === 2 ? " has-two-columns" : "") + (singleRowTerminalGrid ? " is-single-row" : "")}
               ref={terminalGridRef}
               style={{ gridTemplateColumns: `repeat(${visibleColumns}, minmax(0, 1fr))` }}
             >
