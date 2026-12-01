@@ -8,6 +8,7 @@ const { randomBytes, randomUUID, timingSafeEqual } = require("node:crypto");
 const { fileURLToPath } = require("node:url");
 const pty = require("node-pty");
 const { selectCodexRateLimits } = require("./features/usage/rate-limits.cjs");
+const { findCodexSessionId, rememberCodexSessionId } = require("./features/sessions/codex-session-id.cjs");
 const { writeFileAtomically } = require("./shared/file-utils.cjs");
 
 const APP_USER_MODEL_ID = "local.codex.rundesk";
@@ -509,13 +510,7 @@ function handleNotifyRequest(request, response) {
     if (hasCliSessionId && !cliSessionId) return sendNotifyResponse(response, 400);
     const session = sessions.get(payload.sessionId);
     if (!session || session.closed || !livePtys.has(session.id)) return sendNotifyResponse(response, 404);
-    if (cliSessionId && !session.cliSessionIdAmbiguous) {
-      if (!session.cliSessionId) session.cliSessionId = cliSessionId;
-      else if (session.cliSessionId !== cliSessionId) {
-        session.cliSessionId = "";
-        session.cliSessionIdAmbiguous = true;
-      }
-    }
+    if (cliSessionId) rememberCodexSessionId(session, cliSessionId);
     setSessionStatus(session, payload.event);
     sendNotifyResponse(response, 202);
   });
@@ -1799,6 +1794,13 @@ function reopenSession(sessionId) {
   const session = sessions.get(String(sessionId));
   if (!session) throw new Error("セッションが見つかりません。");
   if (livePtys.has(session.id)) return serializeSession(session);
+  if (session.cli === "codex" && !normalizeCliSessionId(session.cliSessionId)) {
+    const recoveredId = findCodexSessionId(session);
+    if (recoveredId) {
+      session.cliSessionId = recoveredId;
+      session.cliSessionIdAmbiguous = false;
+    }
+  }
   session.buffer = "";
   session.bufferBytes = 0;
   session.sequence = 0;
