@@ -1,6 +1,6 @@
 {
   "name": "cimline",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "license": "MIT",
   "description": "CimLine desktop app for managing Codex CLI sessions.",
@@ -67,7 +67,9 @@
     },
     "mac": {
       "icon": "build/icon.svg",
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "category": "public.app-category.developer-tools"
     }
   },

@@ -3,27 +3,33 @@ const http = require("node:http");
 const REQUEST_TIMEOUT_MS = 1500;
 const MAX_BODY_BYTES = 8 * 1024;
 const EVENT_NAMES = new Set(["idle", "running", "completed", "approval"]);
+const CLI_SESSION_ID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-function getEvent(args) {
+function parseHookEvent(args) {
   if (!Array.isArray(args) || args.length === 0) return null;
   const source = args[0];
   if (source === "claude") {
     const event = args[1];
-    return EVENT_NAMES.has(event) ? event : null;
+    return EVENT_NAMES.has(event) ? { event, cliSessionId: null } : null;
   }
   if (source !== "codex") return null;
   const payloadText = args[args.length - 1];
   if (typeof payloadText !== "string") return null;
-  let eventType = payloadText;
-  if (payloadText.trimStart().startsWith("{")) {
-    try {
-      const payload = JSON.parse(payloadText);
-      eventType = payload && typeof payload === "object" && !Array.isArray(payload) ? payload.type : null;
-    } catch {
-      return null;
-    }
+  if (!payloadText.trimStart().startsWith("{")) return null;
+  try {
+    const payload = JSON.parse(payloadText);
+    if (!payload || typeof payload !== "object" || Array.isArray(payload) || payload.type !== "agent-turn-complete") return null;
+    const cliSessionId = typeof payload["thread-id"] === "string" && CLI_SESSION_ID_PATTERN.test(payload["thread-id"])
+      ? payload["thread-id"]
+      : null;
+    return { event: "completed", cliSessionId };
+  } catch {
+    return null;
   }
-  return eventType === "agent-turn-complete" ? "completed" : null;
+}
+
+function getEvent(args) {
+  return parseHookEvent(args)?.event || null;
 }
 
 function getLocalNotifyAddress(value) {
@@ -38,12 +44,14 @@ function getLocalNotifyAddress(value) {
   }
 }
 
-function makePayload(environment, event) {
+function makePayload(environment, event, cliSessionId = null) {
   const sessionId = environment.CIMLINE_SESSION_ID;
   const token = environment.CIMLINE_NOTIFY_TOKEN;
   if (typeof sessionId !== "string" || !sessionId || sessionId.length > 160 || typeof token !== "string" || !token || token.length > 256) return null;
   if (!EVENT_NAMES.has(event)) return null;
-  return { token, event, sessionId };
+  const payload = { token, event, sessionId };
+  if (typeof cliSessionId === "string" && CLI_SESSION_ID_PATTERN.test(cliSessionId)) payload.cliSessionId = cliSessionId;
+  return payload;
 }
 
 function postNotify(address, payload) {
@@ -86,10 +94,10 @@ function postNotify(address, payload) {
 }
 
 async function run(environment = process.env, args = process.argv.slice(2)) {
-  const event = getEvent(args);
-  if (!event) return;
+  const hookEvent = parseHookEvent(args);
+  if (!hookEvent) return;
   const address = getLocalNotifyAddress(environment.CIMLINE_NOTIFY_URL);
-  const payload = makePayload(environment, event);
+  const payload = makePayload(environment, hookEvent.event, hookEvent.cliSessionId);
   if (!address || !payload) return;
   await postNotify(address, payload);
 }
@@ -115,4 +123,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { getEvent, getLocalNotifyAddress, makePayload, postNotify, run, drainStdin };
+module.exports = { getEvent, getLocalNotifyAddress, makePayload, parseHookEvent, postNotify, run, drainStdin };

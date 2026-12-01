@@ -10,7 +10,7 @@ Codexアカウントの利用枠（5時間・週間）や、ローカルにイ�
 - `codex`または`claude`のCLIを1つ以上インストールし、サインイン済みであること
 - WindowsではPowerShell 7（`pwsh`。ない場合はWindows PowerShellを使用）
 - macOSではログインシェル
-- ソースから起動する場合はNode.js 24以降とnpmが必要です。起動スクリプトからNode.jsを自動導入できます
+- パッケージ版の起動にNode.jsは不要です。ソースから開発起動・パッケージ作成する場合はNode.js 24以降とnpmが必要です
 
 ## 初回セットアップ
 
@@ -21,9 +21,9 @@ Codexアカウントの利用枠（5時間・週間）や、ローカルにイ�
 
 CimLineはCLIのインストールやサインインを行いません。
 
-ソースから起動すると、起動スクリプトがNode.js 24以降とnpmを確認します。Node.jsが見つからない場合、WindowsではWinGetでNode.js LTSの導入を試し、macOSではHomebrewでNode.jsを導入します。WinGetではパッケージの確認やシステムの承認が表示されることがあります。macOSではHomebrewがあらかじめインストールされている必要があります。自動導入が使えない場合や失敗した場合は、[Node.js公式ダウンロードページ](https://nodejs.org/en/download/)が開きます。
+ソースから開発起動すると、開発用起動スクリプトがNode.js 24以降とnpmを確認します。Node.jsが見つからない場合、WindowsではWinGetでNode.js LTSの導入を試し、macOSではHomebrewでNode.jsを導入します。WinGetではパッケージの確認やシステムの承認が表示されることがあります。macOSではHomebrewがあらかじめインストールされている必要があります。自動導入が使えない場合や失敗した場合は、[Node.js公式ダウンロードページ](https://nodejs.org/en/download/)が開きます。
 
-初回起動時にCimLineの依存パッケージがまだない場合は、起動スクリプトが`npm install`を実行して`node_modules`にダウンロードします。
+初回の開発起動時にCimLineの依存パッケージがまだない場合は、起動スクリプトが`npm install`を実行して`node_modules`にダウンロードします。
 
 Node.jsが必要なのはソースから起動するときだけです。パッケージ版の起動にはNode.jsは不要ですが、CodexまたはClaudeのCLIは必要です。
 
@@ -36,7 +36,7 @@ npm install
 npm run dev
 ```
 
-Windowsでは[`start-cimline.bat`](./start-cimline.bat)をダブルクリックすると、必要なNode.jsと依存パッケージを確認して開発版を起動します。アプリ起動後、起動用のコンソール画面は閉じます。
+Windowsでは[`start-cimline-dev.bat`](./start-cimline-dev.bat)をダブルクリックすると、必要なNode.jsと依存パッケージを確認して開発版を起動します。アプリ起動後、起動用のコンソール画面は閉じます。
 
 macOSではFinderから[`start-cimline.command`](./start-cimline.command)をダブルクリックすると、必要なNode.jsと依存パッケージを確認してターミナル上で開発版を起動します。`electron/main.cjs`または`electron/preload.cjs`を変更した場合は、アプリを完全に終了して再起動してください。Viteのホットリロードは画面部分だけを更新します。
 
@@ -72,6 +72,8 @@ npm run package:mac
 ```
 
 インストーラーは`release/`に出力されます。`node-pty`はネイティブ依存のため、Electronのアーカイブから展開して使います。ローカルのElectronに合わせてバイナリを再ビルドする場合は、次を実行してください。
+
+Windowsパッケージの作成後は[`start-cimline.bat`](./start-cimline.bat)から、開発サーバーを使わない完成版（`release/win-unpacked/CimLine.exe`）を起動できます。Windowsのデスクトップ／スタートメニューにはNSISインストーラーから追加したCimLineを使えます。
 
 ```sh
 npm run rebuild:native

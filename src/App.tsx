@@ -8,7 +8,7 @@ import {
   Folder,
   LoaderCircle,
   Plus,
-  RefreshCw,
+  Redo2,
   Search,
   Settings2,
   Terminal as TerminalIcon,
@@ -410,7 +410,23 @@ export default function App() {
   useEffect(() => {
     const workspace = workspaceRef.current;
     if (!workspace) return;
-    const onKeyDown = () => deferSortAfterInteraction();
+    const onKeyDown = (event: KeyboardEvent) => {
+      deferSortAfterInteraction();
+      if (event.key !== "Tab" || !event.ctrlKey || event.metaKey || event.altKey) return;
+      if (document.querySelector("dialog[open]")) return;
+      const panes = Array.from(workspace.querySelectorAll<HTMLElement>(".terminal-pane[data-session-id]"));
+      if (panes.length < 2) return;
+      const currentIndex = panes.findIndex((pane) => pane.dataset.sessionId === focusedSessionIdRef.current);
+      const direction = event.shiftKey ? -1 : 1;
+      const nextIndex = currentIndex < 0
+        ? direction > 0 ? 0 : panes.length - 1
+        : (currentIndex + direction + panes.length) % panes.length;
+      const nextSessionId = panes[nextIndex]?.dataset.sessionId;
+      if (!nextSessionId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      focusSession(nextSessionId);
+    };
     const onPointerDown = () => deferSortAfterInteraction();
     const onScroll = () => deferSortAfterInteraction();
     const onWheel = (event: WheelEvent) => {
@@ -441,7 +457,7 @@ export default function App() {
       workspace.removeEventListener("scroll", onScroll, true);
       workspace.removeEventListener("wheel", onWheel, true);
     };
-  }, [deferSortAfterInteraction]);
+  }, [deferSortAfterInteraction, focusSession]);
 
   useEffect(() => () => {
     if (sortHoldTimerRef.current !== null) window.clearTimeout(sortHoldTimerRef.current);
@@ -860,7 +876,7 @@ export default function App() {
         </nav>
         <Separator className="sidebar-separator" />
         <div className="sidebar-scroll">
-          <section className="sidebar-section">
+          <section className="sidebar-section recent-folders-section">
             <div className="sidebar-section-heading"><span>最近使ったフォルダー</span><span>{recentFolders.length}</span></div>
             <div className="recent-folder-list">
               {recentFolders.length ? recentFolders.map((folder) => (
@@ -884,7 +900,7 @@ export default function App() {
                         {sessionStatusLabel(session.status)}{statusAgeLabel(session.statusAt, statusClock) && <span className="history-status-age">{statusAgeLabel(session.statusAt, statusClock)}</span>}
                       </span>
                     </span>
-                    {workingSessionId === session.id ? <LoaderCircle size={13} className="spin" /> : <RefreshCw size={13} />}
+                    {workingSessionId === session.id ? <LoaderCircle size={13} className="spin" /> : <Redo2 size={13} />}
                   </button>
                   <button type="button" className="history-delete" aria-label={sessionDisplayTitle(session) + " の履歴を削除"} title="履歴を削除" onClick={() => void deleteSession(session.id)}><Trash2 size={13} /></button>
                 </article>

@@ -196,7 +196,14 @@ function serializePersistedSession(session) {
   return {
     ...serializeSession(session),
     restoreOnStartup: session.restoreOnStartup === true,
+    cliSessionId: normalizeCliSessionId(session.cliSessionId),
+    cliSessionIdAmbiguous: session.cliSessionIdAmbiguous === true,
   };
+}
+
+function normalizeCliSessionId(value) {
+  if (typeof value !== "string" || value.length > 160 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) return "";
+  return value;
 }
 
 function normalizeSession(record) {
@@ -215,6 +222,8 @@ function normalizeSession(record) {
     agentTitle,
     cwd,
     cli,
+    cliSessionId: record.cliSessionIdAmbiguous ? "" : normalizeCliSessionId(record.cliSessionId),
+    cliSessionIdAmbiguous: record.cliSessionIdAmbiguous === true,
     closed: true,
     restoreOnStartup: record.restoreOnStartup === true || record.closed === false,
     createdAt: typeof record.createdAt === "string" && !Number.isNaN(Date.parse(record.createdAt)) ? record.createdAt : new Date().toISOString(),
@@ -489,13 +498,24 @@ function handleNotifyRequest(request, response) {
     try { payload = JSON.parse(Buffer.concat(chunks, bytes).toString("utf8")); } catch { return sendNotifyResponse(response, 400); }
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) return sendNotifyResponse(response, 400);
     const keys = Object.keys(payload).sort();
-    if (keys.length !== 3 || keys[0] !== "event" || keys[1] !== "sessionId" || keys[2] !== "token") return sendNotifyResponse(response, 400);
+    const hasCliSessionId = Object.hasOwn(payload, "cliSessionId");
+    const expectedKeys = hasCliSessionId ? ["cliSessionId", "event", "sessionId", "token"] : ["event", "sessionId", "token"];
+    if (keys.length !== expectedKeys.length || keys.some((key, index) => key !== expectedKeys[index])) return sendNotifyResponse(response, 400);
     if (!isValidNotifyToken(payload.token)) return sendNotifyResponse(response, 401);
     if (typeof payload.event !== "string" || !NOTIFY_EVENTS.has(payload.event) || typeof payload.sessionId !== "string" || payload.sessionId.length > 160) {
       return sendNotifyResponse(response, 400);
     }
+    const cliSessionId = hasCliSessionId ? normalizeCliSessionId(payload.cliSessionId) : "";
+    if (hasCliSessionId && !cliSessionId) return sendNotifyResponse(response, 400);
     const session = sessions.get(payload.sessionId);
     if (!session || session.closed || !livePtys.has(session.id)) return sendNotifyResponse(response, 404);
+    if (cliSessionId && !session.cliSessionIdAmbiguous) {
+      if (!session.cliSessionId) session.cliSessionId = cliSessionId;
+      else if (session.cliSessionId !== cliSessionId) {
+        session.cliSessionId = "";
+        session.cliSessionIdAmbiguous = true;
+      }
+    }
     setSessionStatus(session, payload.event);
     sendNotifyResponse(response, 202);
   });
@@ -1526,7 +1546,13 @@ function buildLaunchCommand(session, resume, shellKind, hooks) {
   } else if (session.cli === "claude" && hooks?.settingsPath) {
     args.push("--settings", hooks.settingsPath);
   }
-  if (resume) args.push(...(session.cli === "codex" ? ["resume", "--last"] : ["--continue"]));
+  const cliSessionId = normalizeCliSessionId(session.cliSessionId);
+  if (resume) {
+    args.push(session.cli === "codex" ? "resume" : "--resume");
+    if (cliSessionId) args.push(cliSessionId);
+  } else if (session.cli === "claude" && cliSessionId) {
+    args.push("--session-id", cliSessionId);
+  }
   const command = [shellQuote(cli.file, shellKind), ...args.map((argument) => shellQuote(argument, shellKind))].join(" ");
   const directory = shellQuote(session.cwd, shellKind);
   if (shellKind === "powershell") return "Set-Location -LiteralPath " + directory + "; & " + command;
@@ -1702,12 +1728,15 @@ function createSession(input) {
   const cwd = validateDirectory(input?.cwd);
   const cli = input?.cli === "codex" || input?.cli === "claude" ? input.cli : null;
   if (!cli) throw new Error("Claude CodeまたはCodexを選択してください。");
+  const id = randomUUID();
   const session = {
-    id: randomUUID(),
+    id,
     title: path.basename(cwd) || cwd,
     agentTitle: "",
     cwd,
     cli,
+    cliSessionId: cli === "claude" ? id : "",
+    cliSessionIdAmbiguous: false,
     closed: true,
     createdAt: new Date().toISOString(),
     status: "idle",
@@ -1831,13 +1860,14 @@ function resizePty(sessionId, columns, rows) {
   return true;
 }
 
-function readClipboardText() {
-  return clipboard.readText().slice(0, MAX_CLIPBOARD_CHARS);
+async function readClipboardText() {
+  const text = await clipboard.readText();
+  return text.slice(0, MAX_CLIPBOARD_CHARS);
 }
 
-function writeClipboardText(text) {
+async function writeClipboardText(text) {
   if (typeof text !== "string" || text.length > MAX_CLIPBOARD_CHARS) throw new Error("クリップボードのテキストが無効です。");
-  clipboard.writeText(text);
+  await clipboard.writeText(text);
   return true;
 }
 
@@ -1878,6 +1908,23 @@ function registerIpc() {
   ipcMain.handle("pty:resize", (_event, id, columns, rows) => resizePty(id, columns, rows));
   ipcMain.handle("clipboard:read-text", () => readClipboardText());
   ipcMain.handle("clipboard:write-text", (_event, text) => writeClipboardText(text));
+  ipcMain.handle("shell:open-external", async (_event, value) => {
+    const url = parseExternalHttpUrl(value);
+    if (!url) throw new Error("HTTP または HTTPS の URL のみ開けます。");
+    await shell.openExternal(url.href);
+  });
+}
+
+function parseExternalHttpUrl(value) {
+  if (typeof value !== "string" || value.length > 4096) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (url.username || url.password) return null;
+    return url;
+  } catch {
+    return null;
+  }
 }
 
 function isAppUrl(url) {
@@ -1902,10 +1949,11 @@ function getWindowIcon() {
     const icon = nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`);
     if (!icon.isEmpty()) return icon;
   } catch {}
-  return nativeImage.createFromPath(path.join(assetDirectory, "dailystudio-favicon.png"));
+  return nativeImage.createEmpty();
 }
 
 function createWindow() {
+  const windowIcon = getWindowIcon();
   const window = new BrowserWindow({
     width: 1480,
     height: 960,
@@ -1913,7 +1961,7 @@ function createWindow() {
     minHeight: 700,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#11120f" : "#f6f7f3",
     title: "CimLine",
-    icon: getWindowIcon(),
+    ...(windowIcon.isEmpty() ? {} : { icon: windowIcon }),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -1921,6 +1969,9 @@ function createWindow() {
       sandbox: true,
     },
   });
+  if (process.platform === "win32") {
+    window.setAppDetails({ appId: APP_USER_MODEL_ID, appIconPath: process.execPath });
+  }
   window.webContents.setZoomFactor(zoomFactor);
   const updateWindowBackground = () => {
     if (!window.isDestroyed()) window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#11120f" : "#f6f7f3");
@@ -1928,13 +1979,15 @@ function createWindow() {
   nativeTheme.on("updated", updateWindowBackground);
   window.once("closed", () => nativeTheme.removeListener("updated", updateWindowBackground));
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https://") || url.startsWith("http://")) shell.openExternal(url);
+    const externalUrl = parseExternalHttpUrl(url);
+    if (externalUrl) void shell.openExternal(externalUrl.href).catch((error) => console.warn("外部リンクを開けませんでした:", error));
     return { action: "deny" };
   });
   window.webContents.on("will-navigate", (event, url) => {
     if (!isAppUrl(url)) {
       event.preventDefault();
-      if (url.startsWith("https://") || url.startsWith("http://")) shell.openExternal(url);
+      const externalUrl = parseExternalHttpUrl(url);
+      if (externalUrl) void shell.openExternal(externalUrl.href).catch((error) => console.warn("外部リンクを開けませんでした:", error));
     }
   });
   if (!app.isPackaged && process.argv.includes("--dev")) window.loadURL(DEV_SERVER_URL);

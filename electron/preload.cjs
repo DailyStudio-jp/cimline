@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld("codexDesk", {
   resizePty: (id, columns, rows) => ipcRenderer.invoke("pty:resize", id, columns, rows),
   readClipboardText: () => ipcRenderer.invoke("clipboard:read-text"),
   writeClipboardText: (text) => ipcRenderer.invoke("clipboard:write-text", text),
+  openExternal: (url) => ipcRenderer.invoke("shell:open-external", url),
   getDroppedImagePaths,
   platform: process.platform,
   onSessionsUpdated: (callback) => subscribe("sessions:updated", callback),

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type DragEvent as ReactDragEvent } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEvent } from "react";
 import { ArrowDown, Terminal as TerminalIcon, X } from "lucide-react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -19,7 +19,15 @@ type PtyBridge = {
   onPtyExit?: (callback: (event: { sessionId: string; exitCode: number | null; signal: number | null }) => void) => () => void;
   readClipboardText?: () => Promise<string>;
   writeClipboardText?: (text: string) => Promise<void>;
+  openExternal?: (url: string) => Promise<void>;
   getDroppedImagePaths?: (files: File[]) => string[];
+};
+
+type TerminalContextMenuState = {
+  x: number;
+  y: number;
+  url: string | null;
+  selection: string;
 };
 
 type Props = {
@@ -45,6 +53,29 @@ function getBridge(): PtyBridge {
 function hasFileItems(event: ReactDragEvent<HTMLElement>) {
   return Array.from(event.dataTransfer.items).some((item) => item.kind === "file")
     || Array.from(event.dataTransfer.types).includes("Files");
+}
+
+function getHttpUrls(text: string) {
+  const urls: Array<{ url: string; start: number; end: number }> = [];
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
+    const rawUrl = match[0].replace(/[.,!?;:)\]}]+$/g, "");
+    if (!rawUrl) continue;
+    urls.push({ url: rawUrl, start: match.index ?? 0, end: (match.index ?? 0) + rawUrl.length });
+  }
+  return urls;
+}
+
+function getHttpUrlAtPointer(terminal: XTerm, host: HTMLElement, clientX: number, clientY: number) {
+  const bounds = host.getBoundingClientRect();
+  const cellWidth = bounds.width / terminal.cols;
+  const cellHeight = bounds.height / terminal.rows;
+  if (cellWidth <= 0 || cellHeight <= 0) return null;
+  const column = Math.floor((clientX - bounds.left) / cellWidth);
+  const viewportRow = Math.floor((clientY - bounds.top) / cellHeight);
+  if (column < 0 || column >= terminal.cols || viewportRow < 0 || viewportRow >= terminal.rows) return null;
+  const bufferRow = terminal.buffer.active.viewportY + viewportRow;
+  const text = terminal.buffer.active.getLine(bufferRow)?.translateToString(true) ?? "";
+  return getHttpUrls(text).find(({ start, end }) => column >= start && column < end)?.url ?? null;
 }
 
 const DARK_TERMINAL_THEME = {
@@ -109,8 +140,38 @@ function TerminalPaneView({ session, statusLabel, statusAge, focused, reorderabl
   const sessionTitleTimerRef = useRef<number | null>(null);
   const [imageDropActive, setImageDropActive] = useState(false);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const [contextMenu, setContextMenu] = useState<TerminalContextMenuState | null>(null);
   const displayTitle = session.agentTitle || session.title;
   latestSessionTitleRef.current = session.agentTitle;
+
+  const pasteClipboard = useCallback(() => {
+    const bridge = getBridge();
+    if (typeof bridge.readClipboardText !== "function") {
+      onError("クリップボードAPIがありません。CimLineを再起動してください。");
+      return;
+    }
+    void bridge.readClipboardText().then((text) => {
+      if (text) terminalRef.current?.paste(text);
+    }).catch((error) => onError("貼り付けに失敗しました: " + String(error)));
+  }, [onError]);
+
+  const copyClipboardText = useCallback((text: string, successMessage: string) => {
+    const bridge = getBridge();
+    if (typeof bridge.writeClipboardText !== "function") {
+      onError("クリップボードAPIがありません。CimLineを再起動してください。");
+      return;
+    }
+    void bridge.writeClipboardText(text).then(() => onError(successMessage)).catch((error) => onError("コピーに失敗しました: " + String(error)));
+  }, [onError]);
+
+  const openExternalLink = useCallback((url: string) => {
+    const bridge = getBridge();
+    if (typeof bridge.openExternal !== "function") {
+      onError("リンクを開くAPIがありません。CimLineを再起動してください。");
+      return;
+    }
+    void bridge.openExternal(url).catch((error) => onError("リンクを開けませんでした: " + String(error)));
+  }, [onError]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -130,6 +191,25 @@ function TerminalPaneView({ session, statusLabel, statusAge, focused, reorderabl
     terminal.open(host);
     terminalRef.current = terminal;
     fitAddonRef.current = fitAddon;
+    const linkProviderDisposable = terminal.registerLinkProvider({
+      provideLinks: (bufferLineNumber, callback) => {
+        const line = terminal.buffer.active.getLine(bufferLineNumber - 1);
+        if (!line) {
+          callback(undefined);
+          return;
+        }
+        const text = line.translateToString(true);
+        const links = getHttpUrls(text).map(({ url, start, end }) => ({
+          range: {
+            start: { x: start + 1, y: bufferLineNumber },
+            end: { x: end, y: bufferLineNumber },
+          },
+          text: url,
+          activate: (_event: MouseEvent, target: string) => openExternalLink(target),
+        }));
+        callback(links);
+      },
+    });
     const scrollDisposable = terminal.onScroll((viewportY) => {
       setShowScrollToBottom(viewportY < terminal.buffer.active.baseY);
     });
@@ -206,15 +286,6 @@ function TerminalPaneView({ session, statusLabel, statusAge, focused, reorderabl
       void bridge.writeClipboardText(selectedText).catch((error) => onError("コピーに失敗しました: " + String(error)));
       return true;
     };
-    const pasteClipboard = () => {
-      if (typeof bridge.readClipboardText !== "function") {
-        onError("クリップボードAPIがありません。CimLineを再起動してください。");
-        return;
-      }
-      void bridge.readClipboardText().then((text) => {
-        if (text) terminal.paste(text);
-      }).catch((error) => onError("貼り付けに失敗しました: " + String(error)));
-    };
     terminal.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true;
       const key = event.key.toLowerCase();
@@ -239,10 +310,17 @@ function TerminalPaneView({ session, statusLabel, statusAge, focused, reorderabl
       }
       return true;
     });
-    host.addEventListener("contextmenu", (event) => {
+    const handleContextMenu = (event: MouseEvent) => {
       event.preventDefault();
-      if (!copySelection()) pasteClipboard();
-    });
+      event.stopPropagation();
+      setContextMenu({
+        x: Math.max(8, Math.min(event.clientX, window.innerWidth - 220)),
+        y: Math.max(8, Math.min(event.clientY, window.innerHeight - 170)),
+        url: getHttpUrlAtPointer(terminal, host, event.clientX, event.clientY),
+        selection: terminal.getSelection(),
+      });
+    };
+    host.addEventListener("contextmenu", handleContextMenu, true);
 
     if (typeof bridge.attachPty !== "function") {
       onError("PTY接続APIがありません。CimLineを完全終了して再起動してください。");
@@ -286,11 +364,13 @@ function TerminalPaneView({ session, statusLabel, statusAge, focused, reorderabl
       pendingSessionTitleRef.current = null;
       resizeDisposable.dispose();
       scrollDisposable.dispose();
+      host.removeEventListener("contextmenu", handleContextMenu, true);
+      linkProviderDisposable.dispose();
       terminal.dispose();
       terminalRef.current = null;
       fitAddonRef.current = null;
     };
-  }, [session.id, onError]);
+  }, [session.id, onError, openExternalLink, pasteClipboard]);
 
   useEffect(() => {
     if (!focused || !terminalRef.current) return;
@@ -395,6 +475,36 @@ function TerminalPaneView({ session, statusLabel, statusAge, focused, reorderabl
       <div className="terminal-body">
         {imageDropActive && <div className="image-drop-overlay" aria-hidden="true">画像をドロップして添付</div>}
         <div ref={hostRef} className="xterm-host" />
+        {contextMenu && <>
+          <div className="terminal-context-menu-backdrop" onMouseDown={() => setContextMenu(null)} />
+          <div
+            className="terminal-context-menu"
+            role="menu"
+            aria-label="ターミナルの操作"
+            style={{ left: contextMenu.x, top: contextMenu.y }}
+            onContextMenu={(event) => event.preventDefault()}
+          >
+            {contextMenu.url && <>
+              <button type="button" role="menuitem" onClick={() => {
+                setContextMenu(null);
+                openExternalLink(contextMenu.url!);
+              }}>リンクを開く</button>
+              <button type="button" role="menuitem" onClick={() => {
+                setContextMenu(null);
+                copyClipboardText(contextMenu.url!, "リンクをコピーしました。");
+              }}>リンクをコピー</button>
+            </>}
+            {contextMenu.selection && <button type="button" role="menuitem" onClick={() => {
+              setContextMenu(null);
+              copyClipboardText(contextMenu.selection, "選択範囲をコピーしました。");
+            }}>選択範囲をコピー</button>}
+            <button type="button" role="menuitem" onClick={() => {
+              setContextMenu(null);
+              pasteClipboard();
+              terminalRef.current?.focus();
+            }}>貼り付け</button>
+          </div>
+        </>}
         {showScrollToBottom && <button
           className="terminal-scroll-bottom"
           type="button"

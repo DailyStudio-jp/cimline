@@ -38,14 +38,14 @@ npm run dev
 ## Terminal behavior
 
 - Windows shells default to `pwsh`, then `powershell.exe`; `CIMLINE_SHELL=cmd.exe` uses `cmd` syntax (`cd /d`). macOS uses the login shell and falls back to `/bin/zsh`.
-- A pane starts either `codex` or `claude` in its selected folder. Reopening history uses `codex resume --last` or `claude --continue`.
+- A pane starts either `codex` or `claude` in its selected folder. Reopening history resumes the recorded CLI conversation ID when available; otherwise it opens that CLI's session picker instead of guessing the latest conversation.
 - Closing a pane stops its process tree, but retains its folder, CLI, and metadata in session history.
 - The terminal UI must remain directly interactive. Do not replace it with a log viewer or a separate follow-up prompt form.
 - Use xterm's resize events to size the PTY. Keep each session's in-memory replay buffer bounded to 512 KB and sequence output to avoid duplicate writes when a pane attaches.
 - Filter only `ESC[3J` from replay, queued, and live terminal output so screen redraws do not erase the scrollback history.
 - Respect terminal keyboard behavior: Ctrl+C interrupts unless text is selected; copy, paste, and right-click behavior follow the platform conventions documented in README.
 - Keep pane status in main-process session metadata. Persist only the status, timestamp, and unread flag alongside the existing session metadata; never persist the PTY buffer, prompts, or CLI output.
-- Generate Claude hooks and Codex `notify` overrides per CimLine session. Store generated config under Electron `userData`, pass it only to that CLI run, and do not modify global Claude or Codex configuration files. Send only session ID and event name through the random-port loopback notifier; drain hook stdin without retaining it.
+- Generate Claude hooks and Codex `notify` overrides per CimLine session. Store generated config under Electron `userData`, pass it only to that CLI run, and do not modify global Claude or Codex configuration files. Send only CimLine and CLI session IDs plus the event name through the random-port loopback notifier; drain hook stdin without retaining it.
 - Unreviewed completion is highlighted in green and permission-waiting in amber. Focusing the pane clears its unread flag and updates the OS badge. Send OS notifications only while the app is in the background.
 
 ## Codex features
