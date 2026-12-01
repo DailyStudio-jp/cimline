@@ -1794,9 +1794,9 @@ function reopenSession(sessionId) {
   const session = sessions.get(String(sessionId));
   if (!session) throw new Error("セッションが見つかりません。");
   if (livePtys.has(session.id)) return serializeSession(session);
-  if (session.cli === "codex" && !normalizeCliSessionId(session.cliSessionId)) {
+  if (session.cli === "codex") {
     const recoveredId = findCodexSessionId(session);
-    if (recoveredId) {
+    if (recoveredId && recoveredId !== session.cliSessionId) {
       session.cliSessionId = recoveredId;
       session.cliSessionIdAmbiguous = false;
     }

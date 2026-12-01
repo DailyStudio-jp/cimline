@@ -4,7 +4,7 @@ const path = require("node:path");
 
 const SESSION_ID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const ROLLOUT_NAME_PATTERN = /^rollout-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-([0-9a-f-]{36})(?:_[0-9a-f-]{36})?\.jsonl$/i;
-const MAX_START_DELTA_MS = 2 * 60 * 1000;
+const MAX_START_DELTA_MS = 5 * 60 * 1000;
 const MAX_META_LINE_BYTES = 256 * 1024;
 const MAX_CANDIDATE_FILES = 500;
 
@@ -94,14 +94,17 @@ function findCodexSessionId(session, options = {}) {
       if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
       const rollout = parseRolloutName(entry.name);
       if (!rollout) continue;
-      const delta = Math.abs(rollout.timestamp - createdAt);
-      if (delta > MAX_START_DELTA_MS) continue;
       if (++scannedFiles > MAX_CANDIDATE_FILES) break;
 
       const metadata = readFirstJsonLine(path.join(dayDirectory, entry.name));
       if (metadata?.type !== "session_meta" || !metadata.payload || typeof metadata.payload !== "object") continue;
       if (!SESSION_ID_PATTERN.test(metadata.payload.id || "") || metadata.payload.id.toLowerCase() !== rollout.id.toLowerCase()) continue;
       if (normalizeCwd(metadata.payload.cwd) !== sessionCwd) continue;
+      if (typeof metadata.payload.parent_thread_id === "string" && metadata.payload.parent_thread_id) continue;
+      const metadataTimestamp = Date.parse(metadata.payload.timestamp || metadata.timestamp || "");
+      if (!Number.isFinite(metadataTimestamp)) continue;
+      const delta = Math.abs(metadataTimestamp - createdAt);
+      if (delta > MAX_START_DELTA_MS) continue;
 
       const current = candidates.get(rollout.id.toLowerCase());
       if (!current || delta < current.delta) candidates.set(rollout.id.toLowerCase(), { id: metadata.payload.id, delta });

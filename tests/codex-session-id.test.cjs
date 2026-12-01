@@ -14,8 +14,8 @@ function createCodexHome(t) {
   return codexHome;
 }
 
-function writeRollout(codexHome, timestamp, id, cwd) {
-  const date = new Date(timestamp);
+function writeRollout(codexHome, filenameTimestamp, id, cwd, options = {}) {
+  const date = new Date(filenameTimestamp);
   const folder = path.join(
     codexHome,
     "sessions",
@@ -26,7 +26,10 @@ function writeRollout(codexHome, timestamp, id, cwd) {
   fs.mkdirSync(folder, { recursive: true });
   const filenameTime = date.toISOString().slice(0, 19).replace(/:/g, "-");
   const filename = `rollout-${filenameTime}-${id}.jsonl`;
-  const metadata = { timestamp: date.toISOString(), type: "session_meta", payload: { id, cwd } };
+  const metadataTimestamp = options.metadataTimestamp || filenameTimestamp;
+  const payload = { id, cwd, timestamp: metadataTimestamp };
+  if (options.parentThreadId) payload.parent_thread_id = options.parentThreadId;
+  const metadata = { timestamp: metadataTimestamp, type: "session_meta", payload };
   fs.writeFileSync(path.join(folder, filename), JSON.stringify(metadata) + "\n", "utf8");
 }
 
@@ -35,6 +38,15 @@ test("finds the exact Codex session by its creation time and working folder", (t
   const cwd = path.join(os.tmpdir(), "cimline-project");
   const createdAt = "2026-12-02T10:30:00.500Z";
   writeRollout(codexHome, "2026-12-02T10:30:01.000Z", threadId, cwd);
+
+  assert.equal(findCodexSessionId({ cli: "codex", cwd, createdAt }, { codexHome }), threadId);
+});
+
+test("matches the recorded metadata timestamp even when the rollout filename uses a different timezone basis", (t) => {
+  const codexHome = createCodexHome(t);
+  const cwd = path.join(os.tmpdir(), "cimline-project");
+  const createdAt = "2026-12-02T10:30:00.000Z";
+  writeRollout(codexHome, "2026-12-02T19:30:00.000Z", threadId, cwd, { metadataTimestamp: createdAt });
 
   assert.equal(findCodexSessionId({ cli: "codex", cwd, createdAt }, { codexHome }), threadId);
 });
@@ -54,6 +66,15 @@ test("leaves the resume picker available when two rollout matches are equally pl
   const createdAt = "2026-12-02T10:30:00.000Z";
   writeRollout(codexHome, "2026-12-02T10:30:01.000Z", threadId, cwd);
   writeRollout(codexHome, "2026-12-02T10:30:02.000Z", otherThreadId, cwd);
+
+  assert.equal(findCodexSessionId({ cli: "codex", cwd, createdAt }, { codexHome }), "");
+});
+
+test("does not select a child-agent thread as the session for a history entry", (t) => {
+  const codexHome = createCodexHome(t);
+  const cwd = path.join(os.tmpdir(), "cimline-project");
+  const createdAt = "2026-12-02T10:30:00.000Z";
+  writeRollout(codexHome, createdAt, threadId, cwd, { parentThreadId: otherThreadId });
 
   assert.equal(findCodexSessionId({ cli: "codex", cwd, createdAt }, { codexHome }), "");
 });
