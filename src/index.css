@@ -1110,8 +1110,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--c-a6ca69); 
 .terminal-status-age { overflow: hidden; color: inherit; font: 10px var(--font-mono); opacity: .86; text-overflow: ellipsis; white-space: nowrap; }
 .cli-badge { display: inline-flex; height: 25px; align-items: center; padding: 0 8px; border: 1px solid var(--c-3e4336); border-radius: 4px; color: var(--c-c5df9d); background: var(--c-272c20); font: 10px var(--font-mono); white-space: nowrap; }
 .cli-badge.is-claude { border-color: var(--c-574334); color: var(--c-edbd91); background: var(--c-30261e); }
-.terminal-close { display: grid; width: 27px; height: 27px; place-items: center; border: 0; border-radius: 4px; color: var(--c-92968a); background: transparent; cursor: pointer; }
+.terminal-close, .terminal-expand { display: grid; flex: none; width: 27px; height: 27px; place-items: center; border: 0; border-radius: 4px; color: var(--c-92968a); background: transparent; cursor: pointer; }
+.terminal-expand:hover { color: var(--c-e1e4d9); background: var(--c-373a31); }
 .terminal-close:hover { color: var(--c-ffb0a3); background: var(--c-382722); }
+.workspace > .terminal-grid.has-expanded-pane { height: 100%; grid-template-rows: minmax(0, 1fr); }
+.workspace > .terminal-grid.has-expanded-pane > .terminal-pane.is-expanded { grid-column: 1 / -1; min-height: 0; }
+.terminal-grid.has-expanded-pane > .terminal-pane:not(.is-expanded) { display: none; }
 .terminal-body { position: relative; min-width: 0; min-height: 0; flex: 1; padding: 8px; background: var(--c-10110f); }
 .image-drop-overlay { position: absolute; z-index: 5; inset: 8px; display: grid; place-items: center; border: 2px dashed var(--c-c8f36c); border-radius: 7px; color: var(--c-dff9b0); background: rgb(var(--c-10110f-rgb) / 93%); font-size: 16px; font-weight: 600; pointer-events: none; }
 .terminal-scroll-bottom { position: absolute; z-index: 6; bottom: 36px; left: 50%; display: grid; width: 40px; height: 40px; place-items: center; transform: translateX(-50%); border: 1px solid #e5ffae; border-radius: 50%; color: #192211; background: #c8f36c; box-shadow: 0 6px 22px rgb(0 0 0 / 42%); cursor: pointer; }

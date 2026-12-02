@@ -56,7 +56,7 @@ const THEME_SETTINGS = new Set(["system", "light", "dark"]);
 const MIN_ZOOM_FACTOR = 0.75;
 const MAX_ZOOM_FACTOR = 1.5;
 const ZOOM_STEP = 0.1;
-const NOTIFY_EVENTS = new Set(["idle", "running", "completed", "approval"]);
+const NOTIFY_EVENTS = new Set(["idle", "running", "completed", "approval", "session-start"]);
 const NOTIFY_ENDPOINT = "/notify";
 
 let sessionStorePath = null;
@@ -238,8 +238,14 @@ function normalizeSession(record) {
   };
 }
 
+function hasConversationId(session) {
+  return !session.cliSessionIdAmbiguous && Boolean(normalizeCliSessionId(session.cliSessionId));
+}
+
 function serializeSessions() {
-  return [...sessions.values()].map(serializeSession);
+  return [...sessions.values()]
+    .filter((session) => !session.closed || hasConversationId(session))
+    .map(serializeSession);
 }
 
 function scheduleSessionSave() {
@@ -253,10 +259,11 @@ function scheduleSessionSave() {
 
 function queueSessionSave() {
   if (!sessionPersistenceReady || !sessionStorePath) return Promise.resolve();
+  const savedSessions = [...sessions.values()].filter(hasConversationId).slice(-MAX_SESSIONS);
   const contents = JSON.stringify({
     version: 2,
-    focusedSessionId,
-    sessions: [...sessions.values()].slice(-MAX_SESSIONS).map(serializePersistedSession),
+    focusedSessionId: savedSessions.some((session) => session.id === focusedSessionId) ? focusedSessionId : null,
+    sessions: savedSessions.map(serializePersistedSession),
   }, null, 2);
   const write = async () => {
     await writeFileAtomically(sessionStorePath, contents);
@@ -354,10 +361,12 @@ function restorePersistedSessions() {
       session.restoreOnStartup = false;
       continue;
     }
-    restoredCliDirectories.add(restoreKey);
     try {
       reopenSession(session.id);
-      if (livePtys.has(session.id)) restoredSessionIds.add(session.id);
+      if (livePtys.has(session.id)) {
+        restoredSessionIds.add(session.id);
+        restoredCliDirectories.add(restoreKey);
+      }
     } catch (error) {
       console.warn(`前回のターミナルを再開できませんでした (${session.id}):`, error?.message || error);
     }
@@ -510,7 +519,12 @@ function handleNotifyRequest(request, response) {
     if (hasCliSessionId && !cliSessionId) return sendNotifyResponse(response, 400);
     const session = sessions.get(payload.sessionId);
     if (!session || session.closed || !livePtys.has(session.id)) return sendNotifyResponse(response, 404);
-    if (cliSessionId) rememberCodexSessionId(session, cliSessionId);
+    if (payload.event === "session-start") {
+      if (!cliSessionId) return sendNotifyResponse(response, 400);
+      if (rememberCodexSessionId(session, cliSessionId)) scheduleSessionSave();
+      return sendNotifyResponse(response, 202);
+    }
+    if (cliSessionId && rememberCodexSessionId(session, cliSessionId)) scheduleSessionSave();
     setSessionStatus(session, payload.event);
     sendNotifyResponse(response, 202);
   });
@@ -1450,6 +1464,7 @@ function ensureSessionHooks(session) {
 
     let wrapperPath;
     let codexNotifyArgs;
+    let codexSessionStartCommand;
     let claudeHookCommand;
     let buildClaudeHookArgs;
     if (process.platform === "win32") {
@@ -1465,6 +1480,11 @@ function ensureSessionHooks(session) {
       const powershell = resolvePowerShellBinary();
       const powershellPrefix = ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", wrapperPath];
       codexNotifyArgs = [powershell, ...powershellPrefix, "codex"];
+      if (session.cli === "codex") {
+        const startupWrapper = path.join(path.dirname(hookDirectory), "codex-session-start.ps1");
+        fs.writeFileSync(startupWrapper, wrapper, { encoding: "utf8" });
+        codexSessionStartCommand = `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${startupWrapper}" codex-session-start`;
+      }
       claudeHookCommand = powershell;
       buildClaudeHookArgs = (event) => [...powershellPrefix, "claude", event];
     } else {
@@ -1477,6 +1497,7 @@ function ensureSessionHooks(session) {
       fs.writeFileSync(wrapperPath, wrapper, { encoding: "utf8", mode: 0o700 });
       fs.chmodSync(wrapperPath, 0o700);
       codexNotifyArgs = [wrapperPath, "codex"];
+      codexSessionStartCommand = `ELECTRON_RUN_AS_NODE=1 ${shellQuote(process.execPath, "posix")} ${shellQuote(hookScript, "posix")} codex-session-start`;
       claudeHookCommand = wrapperPath;
       buildClaudeHookArgs = (event) => ["claude", event];
     }
@@ -1485,6 +1506,7 @@ function ensureSessionHooks(session) {
     const claudeHook = (event) => ({ hooks: [{ type: "command", command: claudeHookCommand, args: buildClaudeHookArgs(event), timeout: 2 }] });
     const settings = {
       hooks: {
+        SessionStart: [{ matcher: "startup|resume", ...claudeHook("session-start") }],
         UserPromptSubmit: [claudeHook("running")],
         Stop: [claudeHook("completed")],
         Notification: ["permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input"]
@@ -1493,7 +1515,7 @@ function ensureSessionHooks(session) {
     };
     fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2), { encoding: "utf8", mode: 0o600 });
     try { fs.chmodSync(settingsPath, 0o600); } catch {}
-    return { settingsPath, codexNotifyArgs };
+    return { settingsPath, codexNotifyArgs, codexSessionStartCommand };
   } catch (error) {
     console.warn("セッション専用hookを作成できませんでした:", error?.message || error);
     return null;
@@ -1538,15 +1560,16 @@ function buildLaunchCommand(session, resume, shellKind, hooks) {
   const args = [...cli.args];
   if (session.cli === "codex" && hooks?.codexNotifyArgs?.length) {
     args.push("-c", "notify=" + JSON.stringify(hooks.codexNotifyArgs));
+    if (hooks.codexSessionStartCommand) {
+      const command = JSON.stringify(hooks.codexSessionStartCommand);
+      args.push("-c", `hooks.SessionStart=[{ matcher = "startup|resume", hooks = [{ type = "command", command = ${command} }] }]`);
+    }
   } else if (session.cli === "claude" && hooks?.settingsPath) {
     args.push("--settings", hooks.settingsPath);
   }
   const cliSessionId = normalizeCliSessionId(session.cliSessionId);
-  if (resume) {
-    args.push(session.cli === "codex" ? "resume" : "--resume");
-    if (cliSessionId) args.push(cliSessionId);
-  } else if (session.cli === "claude" && cliSessionId) {
-    args.push("--session-id", cliSessionId);
+  if (resume && cliSessionId) {
+    args.push(session.cli === "codex" ? "resume" : "--resume", cliSessionId);
   }
   const command = [shellQuote(cli.file, shellKind), ...args.map((argument) => shellQuote(argument, shellKind))].join(" ");
   const directory = shellQuote(session.cwd, shellKind);
@@ -1730,7 +1753,7 @@ function createSession(input) {
     agentTitle: "",
     cwd,
     cli,
-    cliSessionId: cli === "claude" ? id : "",
+    cliSessionId: "",
     cliSessionIdAmbiguous: false,
     closed: true,
     createdAt: new Date().toISOString(),
@@ -1800,6 +1823,10 @@ function reopenSession(sessionId) {
       session.cliSessionId = recoveredId;
       session.cliSessionIdAmbiguous = false;
     }
+  }
+  if (!hasConversationId(session)) {
+    session.restoreOnStartup = false;
+    throw new Error("再開する会話を特定できませんでした。");
   }
   session.buffer = "";
   session.bufferBytes = 0;

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEvent } from "react";
-import { ArrowDown, Terminal as TerminalIcon, X } from "lucide-react";
+import { ArrowDown, Maximize2, Minimize2, Terminal as TerminalIcon, X } from "lucide-react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -35,6 +35,8 @@ type Props = {
   statusLabel: string;
   statusAge: string;
   focused: boolean;
+  expanded: boolean;
+  onToggleExpanded: (sessionId: string) => void;
   reorderable: boolean;
   dragging: boolean;
   dropTarget: boolean;
@@ -130,7 +132,7 @@ function terminalThemeForSystem(): typeof DARK_TERMINAL_THEME {
   return window.matchMedia("(prefers-color-scheme: light)").matches ? LIGHT_TERMINAL_THEME : DARK_TERMINAL_THEME;
 }
 
-function TerminalPaneView({ session, statusLabel, statusAge, focused, reorderable, dragging, dropTarget, onClose, onFocus, onDragStart, onDragOver, onDrop, onError }: Props) {
+function TerminalPaneView({ session, statusLabel, statusAge, focused, expanded, onToggleExpanded, reorderable, dragging, dropTarget, onClose, onFocus, onDragStart, onDragOver, onDrop, onError }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<XTerm | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -268,6 +270,7 @@ function TerminalPaneView({ session, statusLabel, statusAge, focused, reorderabl
       if (typeof bridge.resizePty === "function") void bridge.resizePty(session.id, cols, rows).catch(() => {});
     });
     const resizeObserver = new ResizeObserver(() => {
+      if (!host.clientWidth || !host.clientHeight) return;
       try {
         fitAddon.fit();
       } catch {
@@ -420,7 +423,7 @@ function TerminalPaneView({ session, statusLabel, statusAge, focused, reorderabl
   return (
     <article
       data-session-id={session.id}
-      className={"terminal-pane" + (reorderable ? " is-reorderable" : "") + (dragging ? " is-dragging" : "") + (dropTarget ? " is-drop-target" : "") + (focused ? " is-focused" : "") + (unreviewed ? ` is-unreviewed is-unreviewed-${session.status}` : "")}
+      className={"terminal-pane" + (expanded ? " is-expanded" : "") + (reorderable ? " is-reorderable" : "") + (dragging ? " is-dragging" : "") + (dropTarget ? " is-drop-target" : "") + (focused ? " is-focused" : "") + (unreviewed ? ` is-unreviewed is-unreviewed-${session.status}` : "")}
       aria-label={(session.cli === "codex" ? "Codex" : "Claude") + " terminal " + displayTitle}
       onMouseDown={() => onFocus(session.id)}
       onFocusCapture={() => onFocus(session.id)}
@@ -470,6 +473,9 @@ function TerminalPaneView({ session, statusLabel, statusAge, focused, reorderabl
           </span>
           <span className={"cli-badge is-" + session.cli}>{session.cli === "codex" ? "Codex CLI" : "Claude Code"}</span>
         </div>
+        <button className="terminal-expand" type="button" title={expanded ? "分割表示に戻す" : "ペインを拡大"} aria-label={expanded ? "分割表示に戻す" : "ペインを拡大"} onDragStart={(event) => event.preventDefault()} onClick={() => onToggleExpanded(session.id)}>
+          {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+        </button>
         <button className="terminal-close" type="button" title="ターミナルを閉じる" aria-label={displayTitle + " を閉じる"} onDragStart={(event) => event.preventDefault()} onClick={(event) => { event.stopPropagation(); onClose(session.id); }}><X size={16} /></button>
       </header>
       <div className="terminal-body">

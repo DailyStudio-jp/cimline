@@ -209,6 +209,7 @@ export default function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const terminalGridRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLElement>(null);
+  const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
   const displayedOrderRef = useRef<string[]>([]);
   const heldSessionOrderRef = useRef<string[] | null>(null);
   const sortHoldUntilRef = useRef(0);
@@ -553,6 +554,15 @@ export default function App() {
   const reviewFilterCount = countReviewFilterResults(displayedSortedActiveSessions, filterOptions);
   const filteredActiveSessions = filterActiveSessions(displayedSortedActiveSessions, filterOptions);
   const singleRowTerminalGrid = isSingleRowTerminalGrid(filteredActiveSessions.length, visibleColumns);
+  const expandedSessionVisible = filteredActiveSessions.some((session) => session.id === expandedSessionId);
+
+  useEffect(() => {
+    if (!expandedSessionVisible) setExpandedSessionId(null);
+  }, [expandedSessionVisible]);
+
+  const toggleExpandedSession = useCallback((sessionId: string) => {
+    setExpandedSessionId((current) => current === sessionId ? null : sessionId);
+  }, []);
   const visibleSessionOrder = filteredActiveSessions.map((session) => session.id).join("\u0000");
   const historySessions = useMemo(() => sessions
     .filter((session) => session.closed)
@@ -961,7 +971,7 @@ export default function App() {
         <main className="workspace" ref={workspaceRef}>
           {filteredActiveSessions.length ? (
             <div
-              className={"terminal-grid" + (visibleColumns === 2 ? " has-two-columns" : "") + (singleRowTerminalGrid ? " is-single-row" : "")}
+              className={"terminal-grid" + (expandedSessionVisible ? " has-expanded-pane" : "") + (visibleColumns === 2 ? " has-two-columns" : "") + (singleRowTerminalGrid ? " is-single-row" : "")}
               ref={terminalGridRef}
               style={{ gridTemplateColumns: `repeat(${visibleColumns}, minmax(0, 1fr))` }}
             >
@@ -972,7 +982,9 @@ export default function App() {
                   statusLabel={sessionStatusLabel(session.status)}
                   statusAge={statusAgeLabel(session.statusAt, statusClock)}
                   focused={focusedSessionId === session.id}
-                  reorderable={true}
+                  expanded={expandedSessionVisible && expandedSessionId === session.id}
+                  onToggleExpanded={toggleExpandedSession}
+                  reorderable={!expandedSessionVisible}
                   dragging={draggingSessionId === session.id}
                   dropTarget={dropTargetSessionId === session.id}
                   onClose={closeSession}
