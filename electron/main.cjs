@@ -17,6 +17,8 @@ if (process.platform === "win32") app.setAppUserModelId(APP_USER_MODEL_ID);
 const sessions = new Map();
 const livePtys = new Map();
 const SESSION_STORE_FILE = "sessions.json";
+const WINDOW_STATE_FILE = "windows.json";
+const MAX_RESTORED_WINDOWS = 32;
 const MAX_SESSIONS = 2000;
 const MAX_PTY_BUFFER_BYTES = 512 * 1024;
 const MAX_PTY_WRITE_CHARS = 1024 * 1024;
@@ -70,6 +72,7 @@ let sessionPersistenceReady = false;
 let restoreLegacySessionOrder = false;
 let quitFlushStarted = false;
 let quitFlushComplete = false;
+let systemSessionEnding = false;
 let codexStartupQueue = Promise.resolve();
 let settingsStorePath = null;
 let themeSetting = "system";
@@ -1981,6 +1984,26 @@ function getWindowIcon() {
   return nativeImage.createEmpty();
 }
 
+function loadWindowCount() {
+  const state = readJsonFile(path.join(app.getPath("userData"), WINDOW_STATE_FILE));
+  const count = state?.count;
+  return Number.isSafeInteger(count) && count > 0 ? Math.min(count, MAX_RESTORED_WINDOWS) : 1;
+}
+
+function saveWindowCount() {
+  const count = Math.max(1, BrowserWindow.getAllWindows().length);
+  const filePath = path.join(app.getPath("userData"), WINDOW_STATE_FILE);
+  const temporaryPath = `${filePath}.${process.pid}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(temporaryPath, JSON.stringify({ count }), "utf8");
+    fs.renameSync(temporaryPath, filePath);
+  } catch (error) {
+    try { fs.rmSync(temporaryPath, { force: true }); } catch {}
+    console.warn("ウィンドウ数を保存できませんでした:", error?.message || error);
+  }
+}
+
 function createWindow() {
   const windowIcon = getWindowIcon();
   const window = new BrowserWindow({
@@ -2000,6 +2023,9 @@ function createWindow() {
   });
   if (process.platform === "win32") {
     window.setAppDetails({ appId: APP_USER_MODEL_ID, appIconPath: process.execPath });
+    window.once("session-end", () => {
+      systemSessionEnding = true;
+    });
   }
   window.webContents.setZoomFactor(zoomFactor);
   let rendererExited = false;
@@ -2015,7 +2041,10 @@ function createWindow() {
     if (!window.isDestroyed()) window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#11120f" : "#f6f7f3");
   };
   nativeTheme.on("updated", updateWindowBackground);
-  window.once("closed", () => nativeTheme.removeListener("updated", updateWindowBackground));
+  window.once("closed", () => {
+    nativeTheme.removeListener("updated", updateWindowBackground);
+    if (!quitFlushStarted && !systemSessionEnding) saveWindowCount();
+  });
   window.webContents.setWindowOpenHandler(({ url }) => {
     const externalUrl = parseExternalHttpUrl(url);
     if (externalUrl) void shell.openExternal(externalUrl.href).catch((error) => console.warn("外部リンクを開けませんでした:", error));
@@ -2044,20 +2073,37 @@ function handleStartupError(error) {
   app.quit();
 }
 
-app.whenReady().then(async () => {
+async function startApplication() {
   loadSettings();
   loadPersistedSessions();
   try { await startNotifyServer(); }
   catch (error) { console.warn("状態通知サーバーを起動できませんでした:", error?.message || error); }
   restorePersistedSessions();
   registerIpc();
-  await createWindow();
+  const windows = Array.from({ length: loadWindowCount() }, () => createWindow());
+  saveWindowCount();
+  await Promise.all(windows);
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
+    if (!quitFlushStarted && BrowserWindow.getAllWindows().length === 0) {
       Promise.resolve().then(createWindow).catch(handleStartupError);
     }
   });
-}).catch(handleStartupError);
+}
+
+if (app.requestSingleInstanceLock()) {
+  const startup = app.whenReady().then(startApplication);
+  startup.catch(handleStartupError);
+  app.on("second-instance", () => {
+    void startup.then(() => {
+      if (quitFlushStarted) return;
+      const page = createWindow();
+      saveWindowCount();
+      return page;
+    }, () => {}).catch(handleStartupError);
+  });
+} else {
+  app.exit(0);
+}
 
 app.on("before-quit", (event) => {
   if (quitFlushComplete) return;

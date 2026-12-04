@@ -1,6 +1,6 @@
 {
   "name": "cimline",
-  "version": "2026.12.6",
+  "version": "2026.12.7",
   "private": true,
   "license": "MIT",
   "description": "A desktop app for running and managing Claude Code and Codex CLI sessions, with searchable history and clear task status.",
