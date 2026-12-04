@@ -1086,7 +1086,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--c-a6ca69); 
 .terminal-pane.is-focused .terminal-titlebar { border-bottom-color: var(--terminal-focus); }
 .terminal-pane.is-dragging { opacity: .54; }
 .terminal-pane.is-drop-target { border-color: var(--c-c8f36c); box-shadow: inset 0 0 0 2px rgb(var(--c-c8f36c-rgb) / 24%), 0 0 20px rgb(var(--c-c8f36c-rgb) / 10%); }
-.terminal-titlebar { display: grid; min-height: 49px; flex: 0 0 49px; grid-template-columns: 47px minmax(0, 1fr) auto 29px; align-items: center; gap: 9px; padding: 0 10px; border-bottom: 1px solid var(--c-2d3029); background: var(--c-1d1f1a); cursor: default; user-select: none; }
+.terminal-titlebar { display: grid; min-height: 49px; flex: 0 0 49px; grid-template-columns: 47px minmax(0, 1fr) auto repeat(2, 29px); align-items: center; gap: 9px; padding: 0 10px; border-bottom: 1px solid var(--c-2d3029); background: var(--c-1d1f1a); cursor: default; user-select: none; }
 .terminal-pane.is-reorderable .terminal-titlebar { cursor: grab; }
 .terminal-pane.is-reorderable .terminal-titlebar:active { cursor: grabbing; }
 .terminal-lights { display: flex; align-items: center; gap: 5px; }
@@ -1256,7 +1256,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--c-a6ca69); 
   .sidebar { padding-right: 12px; padding-left: 12px; }
   .workspace { padding-right: 13px; padding-left: 13px; }
   .terminal-grid { gap: 11px; }
-  .terminal-titlebar { grid-template-columns: 42px minmax(0, 1fr) auto 27px; gap: 6px; padding: 0 8px; }
+  .terminal-titlebar { grid-template-columns: 42px minmax(0, 1fr) auto repeat(2, 27px); gap: 6px; padding: 0 8px; }
   .terminal-context { gap: 6px; }
 }
 @media (max-width: 820px) {
@@ -1289,7 +1289,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--c-a6ca69); 
   .connection-badge .connection-dot { margin: 0; }
   .workspace { padding: 9px; }
   .terminal-grid { grid-auto-rows: minmax(310px, calc(100dvh - 75px)); }
-  .terminal-titlebar { min-height: 44px; grid-template-columns: 32px minmax(0, 1fr) auto 25px; }
+  .terminal-titlebar { min-height: 44px; grid-template-columns: 32px minmax(0, 1fr) auto repeat(2, 27px); }
   .terminal-lights { gap: 4px; }
   .terminal-lights i { width: 7px; height: 7px; }
   .terminal-context { gap: 5px; }
