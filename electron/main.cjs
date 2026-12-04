@@ -2002,6 +2002,15 @@ function createWindow() {
     window.setAppDetails({ appId: APP_USER_MODEL_ID, appIconPath: process.execPath });
   }
   window.webContents.setZoomFactor(zoomFactor);
+  let rendererExited = false;
+  window.webContents.on("render-process-gone", (_event, { reason, exitCode }) => {
+    rendererExited = true;
+    if (quitFlushStarted || reason === "clean-exit") return;
+    dialog.showErrorBox(
+      "CimLine の画面が異常終了しました",
+      `エラーコード: CIMLINE-RENDERER\n終了コード: ${exitCode}\n終了理由: ${reason}`,
+    );
+  });
   const updateWindowBackground = () => {
     if (!window.isDestroyed()) window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#11120f" : "#f6f7f3");
   };
@@ -2019,8 +2028,20 @@ function createWindow() {
       if (externalUrl) void shell.openExternal(externalUrl.href).catch((error) => console.warn("外部リンクを開けませんでした:", error));
     }
   });
-  if (!app.isPackaged && process.argv.includes("--dev")) window.loadURL(DEV_SERVER_URL);
-  else window.loadFile(path.join(app.getAppPath(), "dist", "index.html"));
+  const page = !app.isPackaged && process.argv.includes("--dev")
+    ? window.loadURL(DEV_SERVER_URL)
+    : window.loadFile(path.join(app.getAppPath(), "dist", "index.html"));
+  return page.catch((error) => {
+    if (window.isDestroyed() || quitFlushStarted || rendererExited || error?.code === "ERR_ABORTED") return;
+    throw error;
+  });
+}
+
+function handleStartupError(error) {
+  console.error("CimLine を起動できませんでした:", error);
+  const code = typeof error?.code === "string" ? `\n詳細コード: ${error.code}` : "";
+  dialog.showErrorBox("CimLine を起動できませんでした", `エラーコード: CIMLINE-STARTUP${code}`);
+  app.quit();
 }
 
 app.whenReady().then(async () => {
@@ -2030,11 +2051,13 @@ app.whenReady().then(async () => {
   catch (error) { console.warn("状態通知サーバーを起動できませんでした:", error?.message || error); }
   restorePersistedSessions();
   registerIpc();
-  createWindow();
+  await createWindow();
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (BrowserWindow.getAllWindows().length === 0) {
+      Promise.resolve().then(createWindow).catch(handleStartupError);
+    }
   });
-});
+}).catch(handleStartupError);
 
 app.on("before-quit", (event) => {
   if (quitFlushComplete) return;
