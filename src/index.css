@@ -1049,8 +1049,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--c-a6ca69); 
 .review-filter { display: inline-flex; height: 36px; flex: 0 0 auto; align-items: center; gap: 7px; padding: 0 10px; border: 1px solid var(--c-34362f); border-radius: 5px; color: var(--c-b0b3a7); background: var(--c-191a17); font-size: 12px; cursor: pointer; transition: background .15s ease, border-color .15s ease, color .15s ease; }
 .review-filter:hover { border-color: var(--c-586b3e); color: var(--c-e5ebdb); background: var(--c-20231b); }
 .review-filter.is-active { border-color: var(--c-728d48); color: var(--c-dff4bb); background: var(--c-242a1d); box-shadow: inset 0 0 0 1px rgb(var(--c-c8f36c-rgb) / 8%); }
+.review-filter.has-unreviewed { border-color: var(--c-84a9dc); color: var(--c-84a9dc); background: rgb(var(--c-84a9dc-rgb) / 12%); box-shadow: 0 0 0 1px rgb(var(--c-84a9dc-rgb) / 22%), 0 0 12px rgb(var(--c-84a9dc-rgb) / 16%); font-weight: 600; }
 .review-filter-count { min-width: 17px; padding: 1px 4px; border-radius: 9px; color: var(--c-aeb39d); background: var(--c-2a2c25); font: 10px var(--font-mono); text-align: center; }
 .review-filter.is-active .review-filter-count { color: var(--c-1d2414); background: var(--c-c8f36c); }
+.review-filter.has-unreviewed .review-filter-count { color: var(--c-11120f); background: var(--c-84a9dc); }
 .sort-control { display: inline-flex; height: 36px; flex: 0 1 auto; align-items: center; gap: 7px; padding: 0 9px; border: 1px solid var(--c-34362f); border-radius: 5px; color: var(--c-adb1a4); background: var(--c-191a17); font-size: 11px; white-space: nowrap; }
 .sort-control:focus-within { border-color: var(--c-647842); }
 .sort-control select { width: 176px; max-width: 25vw; border: 0; outline: 0; color: var(--c-dce1d2); background: transparent; font: inherit; cursor: pointer; }

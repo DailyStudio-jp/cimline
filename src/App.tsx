@@ -271,6 +271,7 @@ export default function App() {
   const focusSession = useCallback((sessionId: string) => {
     focusedSessionIdRef.current = sessionId;
     setFocusedSessionId(sessionId);
+    setExpandedSessionId((current) => current === sessionId ? current : null);
     const session = sessionsRef.current.find((item) => item.id === sessionId);
     if (showUnreviewedOnly && (isUnreviewedTerminal(session) || reviewingSessionIdRef.current === sessionId)) {
       reviewingSessionIdRef.current = sessionId;
@@ -930,7 +931,7 @@ export default function App() {
           <div className="topbar-left">
             <label className="search-box"><Search size={14} /><input ref={searchRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ターミナルを検索" aria-label="ターミナルを検索" /><kbd>/</kbd></label>
             <button
-              className={"review-filter" + (showUnreviewedOnly ? " is-active" : "")}
+              className={"review-filter" + (showUnreviewedOnly ? " is-active" : "") + (reviewFilterCount > 0 ? " has-unreviewed" : "")}
               type="button"
               aria-label={`未確認のターミナルだけを表示（${reviewFilterCount}件）`}
               aria-pressed={showUnreviewedOnly}
