@@ -356,20 +356,10 @@ function restorePersistedSessions() {
       return Date.parse(right.createdAt) - Date.parse(left.createdAt);
     });
   const restoredSessionIds = new Set();
-  const restoredCliDirectories = new Set();
   for (const session of candidates) {
-    const directory = path.normalize(session.cwd);
-    const restoreKey = `${session.cli}\u0000${process.platform === "win32" ? directory.toLowerCase() : directory}`;
-    if (restoredCliDirectories.has(restoreKey)) {
-      session.restoreOnStartup = false;
-      continue;
-    }
     try {
       reopenSession(session.id);
-      if (livePtys.has(session.id)) {
-        restoredSessionIds.add(session.id);
-        restoredCliDirectories.add(restoreKey);
-      }
+      if (livePtys.has(session.id)) restoredSessionIds.add(session.id);
     } catch (error) {
       console.warn(`前回のターミナルを再開できませんでした (${session.id}):`, error?.message || error);
     }
@@ -1820,9 +1810,9 @@ function reopenSession(sessionId) {
   const session = sessions.get(String(sessionId));
   if (!session) throw new Error("セッションが見つかりません。");
   if (livePtys.has(session.id)) return serializeSession(session);
-  if (session.cli === "codex") {
+  if (session.cli === "codex" && !hasConversationId(session)) {
     const recoveredId = findCodexSessionId(session);
-    if (recoveredId && recoveredId !== session.cliSessionId) {
+    if (recoveredId) {
       session.cliSessionId = recoveredId;
       session.cliSessionIdAmbiguous = false;
     }
@@ -2110,7 +2100,7 @@ app.on("before-quit", (event) => {
   event.preventDefault();
   if (quitFlushStarted) return;
   quitFlushStarted = true;
-  const restoreSessionIds = new Set(livePtys.keys());
+  const restoreSessionIds = new Set([...livePtys.keys()].filter((id) => sessions.get(id)?.closed === false));
   const stops = [...livePtys.values()].map((terminal) => stopPtyTree(terminal));
   livePtys.clear();
   for (const session of sessions.values()) {
